@@ -1,72 +1,99 @@
-# BMGenie: a property photo workflow
+# BMGenie case study
 
-A case study by [Mohsin Jamil](https://github.com/RandomMoh).
+Turning up to 200 camera files into one finished property listing.
 
-[Read the visual case study](https://portfolio-randommohs-projects.vercel.app/case-studies/bmgenie) · [Visit BMGenie](https://bmgenie.ai/) · [Contact](mailto:mohsinddop2309@gmail.com)
+By [Mohsin Jamil](https://github.com/RandomMoh). The [web version](https://portfolio-randommohs-projects.vercel.app/case-studies/bmgenie) has an interactive before and after of the photo grouping.
 
-![BMGenie public website](assets/bmgenie-home.png)
+![BMGenie's public website](assets/bmgenie-home.png)
 
-## At a glance
+BMGenie edits real estate photos. A photographer uploads a shoot, the exposures are blended and edited, and finished photos come back ready to list. I work on the website, the backend and the Android app, mostly on everything around the edit: getting files in, sorting them, surviving bad connections, and reviewing the results.
 
-Property photographers need more than a finished image. They need to bring in a shoot, understand what is processing, review the results, and get the right files out. My work on BMGenie covers the web and mobile experience around that workflow.
+- My part: Website, backend and Android app, as one developer on a team
+- Since: August 2026, ongoing
+- Built with: Next.js, TypeScript, NestJS, PostgreSQL, React Native, Expo, Google Cloud, Stripe
 
-- My work: Web, backend and mobile development.
-- Product: property photo editing for web and mobile.
-- Stack I worked with: Next.js, TypeScript, NestJS, PostgreSQL, React Native, Expo, Google Cloud, Stripe.
+## One listing is a lot of files
 
-## The edit is only part of the job.
+Rooms are hard to photograph. The window is too bright and the corners are too dark, so photographers take the same view several times at different exposures and blend them later. On BMGenie, a listing can start as 200 source files and end as at most 35 finished photos.
 
-A property shoot can contain several exposures of the same room. Before any processing happens, those source files need to become understandable groups. After processing, the user needs a clear way to review each result, make adjustments, and download the listing.
+So a lot can go wrong before and after the edit. A photo can land in the wrong group. A large upload can die halfway through. Someone can close the app while it is working. Those are the problems I have spent most of my time on.
 
-I worked across those handoffs: the public trial, authenticated listing tools, the processing service, and the mobile app. The frontend and backend source remain private. This case study explains the product decisions and my contributions at a level I can share publicly.
+## Which photos belong together?
 
-## Make the next step obvious.
+Each set of exposures has to become one group, because one group becomes one finished photo. A test shoot of 15 photos showed how easily that breaks: three views, five exposures each, but the site split them into groups of 5, 4, 1, 1 and 4.
 
-On the upload flow, I worked on adding more photos without replacing the existing selection, explicit reset behavior, exposure grouping, and clearer progress. Upload and processing states have different jobs, so each needs feedback that explains what is happening.
+Three things were fooling it. Some camera timestamps were out of order, the flash fired on some frames, and the comparison between dark and bright versions of the same room was too strict.
 
-For review, I worked on image previews, edit-modal navigation, undo and redo, and a clearer path between previewing and editing. Trial users can inspect a lower-resolution, watermarked result before committing to an account.
+Before the fix, two photos were stranded in groups of their own:
 
-I also worked on the mobile photo editor and interaction feedback. The app uses the backend processing flow, while local editing controls need their own navigation, saved state, and touch behavior.
+![Before: 15 photos split into groups of 5, 4, 1, 1 and 4](assets/grouping-before.png)
 
-## One shoot, with a clear path through it.
+After the fix, there is one group for each view:
 
-The user selects source photos and checks the groups. Processing happens in the background, with visible status for each result. The review stage then brings previews, editing and delivery into the same listing workflow.
+![After: 15 photos in three groups of 5](assets/grouping-after.png)
 
-A trial preview and an account-owned listing have different access rules. Keeping those rules on the server allows the web and mobile interfaces to use the same account permissions and purchase state.
+The group sizes are from the real test shoot. The photos in these pictures are drawings, because the originals are private.
 
-## Keep the clients consistent.
+I changed the matching to look at the structure of the picture. It makes a small greyscale version of each photo, ignores areas that are blown out or fully black, and allows for a slightly shaky hand. Capture time, camera model and file number back up the match. A second pass then goes over the small leftover groups.
 
-Shared processing on the backend keeps the website and mobile app from developing separate interpretations of the same finish. The clients send the selected options; the server coordinates processing and returns job state.
+I checked it against 91 real RAW files in five camera formats. In a load test, grouping 200 photos took between 23 and 507 milliseconds on my desktop, depending on how much camera data the files carried.
 
-Long-running work needs more than a spinner. I worked on feedback around uploads and generation, clearer failure messages, and flows that let users understand the difference between waiting, retrying and starting over.
+It still makes mistakes. A plain white wall gives it little to compare, and a badly clipped photo can end up alone. That is why people can always split, merge and move photos themselves before anything is processed.
 
-For image quality, I worked on making the two finishes distinct. Luminous targets a bright, clean lighting balance. Pure retains the captured lighting while improving exposure and detail. Both need to preserve the actual colors of walls, furnishings and other materials.
+## Uploads that pick up where they stopped
 
-I also worked on frontend loading performance and deployment checks. Those changes need to coexist with analytics and the rest of the product, rather than treating a single performance score as the whole result.
+One RAW photo can be tens of megabytes, and a phone can lose its connection at any point. Nobody should have to start the whole shoot again.
 
-## A useful workflow has to survive the details.
-
-Adding photos, waiting for processing, moving between images and saving an edit can each feel small in isolation. Together, they determine whether someone trusts the product enough to finish a listing.
-
-This is ongoing product work. I judge changes against the actual source images and complete user flows. A cleaner prompt, a passing build or a better score is useful evidence, but none of them alone proves that the product works better for the person using it.
-
-## Workflow overview
+The Android app sends each original straight to cloud storage in 8 MB pieces. When the connection comes back, it asks storage how much arrived and carries on from there.
 
 ```mermaid
-flowchart LR
-  A[Web or mobile upload] --> B[Source grouping]
-  B --> C[Background processing]
-  C --> D[Preview and review]
-  D --> E[Image adjustments]
-  E --> F[Account-owned delivery]
+sequenceDiagram
+  participant App
+  participant Storage
+  App->>Storage: Pieces 1 to 7
+  Note over App,Storage: Connection drops
+  App->>Storage: How much arrived?
+  Storage-->>App: 7 pieces
+  App->>Storage: Pieces 8 to 12
+  Storage-->>App: Upload finished
 ```
 
-This diagram describes the user workflow. It is not a production infrastructure map.
+The app also keeps its own copy of the chosen photos until the upload is done, so closing it by accident does not lose the shoot. A foreground service keeps the upload going while the person uses other apps. The website resumes dropped uploads too.
+
+## Try it before making an account
+
+Visitors can upload up to 100 photos and preview the edited results without signing up. I built the first version of this flow, and the team has kept improving it since.
+
+Previews are smaller and carry a watermark, and the full-size files stay private. Changes a visitor makes are saved in their own browser, so refreshing the page keeps them. When they sign up, the finished photos move into the new account without being processed again.
+
+![The public trial page, with an upload area and no sign-up required](assets/bmgenie-try.png)
+
+Later I made the page lighter by loading the upload code only when it is needed. That took about 58 KB of compressed JavaScript off the first load.
+
+## Trying again should not save it twice
+
+If the signal drops right after you tap Save, the phone cannot tell whether the server got the request. Trying again might create the same customer twice.
+
+I added a way to make those requests safe to repeat. An app can send a unique key with each one. If the same key arrives again, the server returns the first answer and does not run the work a second time. If the first request is still running, it tells the app to wait. If the key is reused for something different, it refuses.
+
+It is switched on route by route, and requests without a key work as before, so older versions of the app did not break.
+
+## Finding out why the menus felt slow
+
+The pop-up menus in the Android app stuttered when they opened and when you dragged them. There were three causes. The drag was handled in JavaScript, so any other work held it up. The menu travelled the full height of the screen even when it was short. And its contents were redrawn as it moved.
+
+I moved the drag and both animations to the native side, made the menu slide only its own height, and had it drawn once while it moves. Because every menu in the app shares one component, a single fix covered all of them.
+
+## How I know it works
+
+The app has 228 automated tests, covering things like grouping, credits and photo edits. Backend changes that depend on the database are tested on a real PostgreSQL database, including two requests arriving at the same moment.
+
+Tests do not tell you whether a kitchen looks right. For that I use real shoots and go through the whole flow on a real phone. The grouping bug came from a real shoot.
+
+BMGenie is still changing, and so is my part of it. I have not listed user or revenue numbers here because those belong to the company.
 
 ## About this repository
 
-The production frontend and backend are private. This repository contains the case-study write-up and a screenshot of the public product website. It does not contain production source code, processing instructions, credentials, infrastructure identifiers or private customer records.
+This is the written case study only. The production code is private, and there is no source code, customer data or credentials here. BMGenie's branding and product photos belong to BMGenie.
 
-The focus here is my contribution to the product workflow. I do not claim sole authorship of BMGenie, and I have not attached unverified usage, revenue or performance figures.
-
-BMGenie branding and product photography belong to their respective owners. The homepage screenshot is included to identify the product discussed in this case study.
+Questions are welcome at [mohsinddop2309@gmail.com](mailto:mohsinddop2309@gmail.com).
